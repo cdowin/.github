@@ -1,0 +1,25 @@
+name: Node modules
+description: >
+  node_modules from the Mac's repo cache when the lockfile and the Node version did not change (cdowin/.github#38).
+  The cache key is the Node version plus the lockfile's hash. A hit copies the cached tree (a real copy, so a job
+  never changes the cache); a miss runs the install and saves it. Off the pool it only runs the install.
+  Run it after setup-node (if any) and before the steps that need node_modules.
+inputs:
+  working-directory:
+    description: The folder that holds the lockfile and gets node_modules.
+    default: '.'
+  lockfile:
+    description: The lockfile, relative to working-directory.
+    default: package-lock.json
+  install:
+    description: The install command for a miss.
+    default: npm ci --no-audit --no-fund
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        LOCKFILE: ${{ inputs.lockfile }}
+        INSTALL: ${{ inputs.install }}
+      run: bash "$GITHUB_ACTION_PATH/node-modules.sh"
