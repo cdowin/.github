@@ -104,7 +104,10 @@ def tree_of(gh, sha):
 
 
 def workflow_file(env):
-    # GITHUB_WORKFLOW_REF is owner/repo/.github/workflows/x.yml@refs/...
+    """The workflow whose PR runs count: TESTED_BY (#40, e.g. check.yml for a release), else this one.
+    GITHUB_WORKFLOW_REF is owner/repo/.github/workflows/x.yml@refs/..."""
+    if env.get("TESTED_BY"):
+        return ".github/workflows/" + env["TESTED_BY"]
     return env["GITHUB_WORKFLOW_REF"].split("@", 1)[0].split("/", 2)[2]
 
 
@@ -162,14 +165,17 @@ def plan(gh, env, event, lanes_text):
     lines = []
     try:
         default = (event.get("repository") or {}).get("default_branch", "main")
-        if env.get("GITHUB_EVENT_NAME") == "push" and env.get("GITHUB_REF") == "refs/heads/" + default:
-            tree = tree_of(gh, env["GITHUB_SHA"])
+        name = env.get("GITHUB_EVENT_NAME")
+        # tested-on any (#40): a release or manual run skips a tree a passed PR run tested, as main's push does.
+        if (name == "push" and env.get("GITHUB_REF") == "refs/heads/" + default) or (
+                env.get("TESTED_ON") == "any" and name != "pull_request"):
+            tree = tree_of(gh, env.get("SHA") or env["GITHUB_SHA"])
             run_id = tested_run(gh, env, tree)
             if run_id:
-                lines.append("tested: tree %s passed in PR run %s/%s/actions/runs/%d; main does not test it again"
+                lines.append("tested: tree %s passed in PR run %s/%s/actions/runs/%d; it is not tested again"
                              % (tree[:12], env.get("GITHUB_SERVER_URL", "https://github.com"), env["GITHUB_REPOSITORY"], run_id))
                 return {n: False for n in lanes}, True, lines
-            lines.append("tested: no passed PR run tested tree %s; main tests it" % tree[:12])
+            lines.append("tested: no passed PR run tested tree %s; this run tests it" % tree[:12])
         files, why = changed_files(gh, env, event)
     except Exception as e:  # fail open: an error tests everything
         files, why = None, "error (%s: %s): every lane runs" % (type(e).__name__, e)
@@ -283,6 +289,17 @@ def self_test():
     eq(got, {"site": True, "game": False, "old": True}, "PR files across pages, with a rename's old path")
     got, _, _ = plan(Fake({}), dict(env, GITHUB_EVENT_NAME="workflow_dispatch"), {}, "game: game/")
     eq(got, {"game": True}, "a manual run runs every lane")
+    rel = dict(env, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main", TESTED_ON="any", SHA="r1", GITHUB_SHA="m1")
+    rpages = dict(pages); rpages["commits/r1"] = {"commit": {"tree": {"sha": "T1"}}}
+    rpages["actions/runs/9"] = {"event": "pull_request", "conclusion": "success", "path": ".github/workflows/check.yml"}
+    got, tested, _ = plan(Fake(rpages), rel, {}, "game: game/")
+    eq((got, tested), ({"game": False}, True), "tested-on any: a release of a tested tree skips")
+    got, tested, _ = plan(Fake(rpages), dict(rel, GITHUB_WORKFLOW_REF="o/r/.github/workflows/release.yml@refs/heads/main", TESTED_BY="check.yml"), {}, "game: game/")
+    eq(tested, True, "tested-by: a release finds check.yml's record")
+    got, tested, _ = plan(Fake(rpages), dict(rel, GITHUB_WORKFLOW_REF="o/r/.github/workflows/release.yml@refs/heads/main"), {}, "game: game/")
+    eq(tested, False, "without tested-by, a release looks for its own record")
+    got, tested, _ = plan(Fake(rpages), dict(rel, TESTED_ON="push"), {}, "game: game/")
+    eq((got, tested), ({"game": True}, False), "tested-on push: a release tests everything")
     wf = """jobs:
   a:
     timeout-minutes: 300
