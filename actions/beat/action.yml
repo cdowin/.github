@@ -18,6 +18,9 @@ inputs:
   cap:
     description: Seconds before the command is stopped. Keep it near twice a normal run.
     default: '120'
+  log:
+    description: A file the command writes its output to. Each heartbeat shows its last line and line count.
+    default: ''
   working-directory:
     description: Directory to run the command in.
     default: '.'
@@ -31,4 +34,5 @@ runs:
         BEAT_NAME: ${{ inputs.name }}
         BEAT_EVERY: ${{ inputs.every }}
         BEAT_CAP: ${{ inputs.cap }}
+        BEAT_LOG: ${{ inputs.log }}
       run: bash "$GITHUB_ACTION_PATH/beat.sh"

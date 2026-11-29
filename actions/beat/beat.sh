@@ -2,17 +2,18 @@
 # beat: run 1 command with a heartbeat, a hard cap and 1 final status line (cdowin/signalandecho#346).
 # Chris, 2026-11-29: "We should never suffer in silence." and "CI should take seconds."
 #
-#   BEAT_RUN='make check' [BEAT_NAME=check] [BEAT_EVERY=10] [BEAT_CAP=120] bash beat.sh
+#   BEAT_RUN='make check' [BEAT_NAME=check] [BEAT_EVERY=10] [BEAT_CAP=120] [BEAT_LOG=.godot/check.log] bash beat.sh
 #   bash beat.sh --self-test
 #
 # The command's output streams as usual. Every BEAT_EVERY seconds 1 line says the elapsed time and the
-# command's last output line. At BEAT_CAP seconds it stops the command and its children and exits 124.
+# command's last output line, or BEAT_LOG's last line and line count when the command writes its output to
+# a file (cdowin/.github#30). At BEAT_CAP seconds it stops the command and its children and exits 124.
 # The last line is `beat: PASS <name> <s>s` or `beat: FAIL <name> <s>s (<why>) at: <last line>`.
 # Bash 3.2 safe (macOS /bin/bash).
 set -u
 
 beat_run() {
-  local cmd=$1 name=$2 every=$3 cap=$4
+  local cmd=$1 name=$2 every=$3 cap=$4 watch=${5:-}
   local log pid start now el next last rc why
   log=$(mktemp "${TMPDIR:-/tmp}/beat.XXXXXX")
   start=$(date +%s)
@@ -30,7 +31,11 @@ beat_run() {
       break
     fi
     if [ "$el" -ge "$next" ] && kill -0 "$pid" 2>/dev/null; then
-      last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-160)
+      if [ -n "$watch" ] && [ -s "$watch" ]; then
+        last="$(tail -n 1 "$watch" 2>/dev/null | tr -d '\r' | cut -c1-160) ($(wc -l < "$watch" | tr -d ' ') lines in $watch)"
+      else
+        last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-160)
+      fi
       echo "beat: ${el}s ${name} · last: ${last:-(no output yet)}"
       next=$((next + every))
     fi
@@ -59,6 +64,8 @@ self_test() {
   [ "$rc" = 0 ] || fail "pass case exit $rc"
   [ "$(echo "$out" | grep -c '^beat: [0-9]*s quick · last: one$')" -ge 2 ] || fail "want 2+ heartbeats naming the last line"
   echo "$out" | grep -q '^beat: PASS quick [2-4]s$' || fail "no PASS line"
+  w=$(mktemp); out=$(beat_run "echo quiet; echo a > $w; echo scene-12 >> $w; sleep 2.5" logged 1 30 "$w"); rm -f "$w"
+  echo "$out" | grep -q '^beat: [0-9]*s logged · last: scene-12 (2 lines in ' || fail "want the log file's last line and count"
   out=$(beat_run 'echo broke at x.gd:12; exit 3' bad 1 30); rc=$?
   [ "$rc" = 3 ] || fail "fail case exit $rc, want 3"
   echo "$out" | grep -q '^beat: FAIL bad [01]s (exit 3) at: broke at x.gd:12$' || fail "no FAIL line with the last output"
@@ -74,4 +81,4 @@ self_test() {
 if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
 cmd=${BEAT_RUN:?set BEAT_RUN to the command to run}
 name=${BEAT_NAME:-}; [ -n "$name" ] || name=${cmd%% *}
-beat_run "$cmd" "$name" "${BEAT_EVERY:-10}" "${BEAT_CAP:-120}"
+beat_run "$cmd" "$name" "${BEAT_EVERY:-10}" "${BEAT_CAP:-120}" "${BEAT_LOG:-}"
