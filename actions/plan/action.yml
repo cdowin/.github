@@ -11,6 +11,17 @@ inputs:
       One lane per line, as name then a colon then patterns. A dot is every file, dir/ is a prefix,
       a leading ! excludes, anything else is a glob. Empty means every file except Markdown and .claude/.
     default: ''
+  tested-on:
+    description: >
+      push (default) looks up the tested tree only on a push to the default branch. any looks it up on every
+      event but pull_request, so a release or manual run skips a tree a passed PR run tested.
+    default: push
+  tested-by:
+    description: The workflow file whose passed PR runs count, e.g. check.yml for a release workflow. Default is this workflow.
+    default: ''
+  sha:
+    description: The commit whose tree is looked up. Default is the run's commit; a release passes the sha it builds.
+    default: ${{ github.sha }}
   step-limit:
     description: >
       enforce (default) fails the job when a workflow has a step timeout-minutes over 3, a job timeout-minutes
@@ -37,5 +48,8 @@ runs:
       env:
         LANES: ${{ inputs.lanes }}
         STEP_LIMIT: ${{ inputs.step-limit }}
+        TESTED_ON: ${{ inputs.tested-on }}
+        SHA: ${{ inputs.sha }}
+        TESTED_BY: ${{ inputs.tested-by }}
         TOKEN: ${{ inputs.token }}
       run: python3 "$GITHUB_ACTION_PATH/plan.py" plan
