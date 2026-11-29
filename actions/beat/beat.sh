@@ -1,0 +1,77 @@
+#!/bin/bash
+# beat: run 1 command with a heartbeat, a hard cap and 1 final status line (cdowin/signalandecho#346).
+# Chris, 2026-11-29: "We should never suffer in silence." and "CI should take seconds."
+#
+#   BEAT_RUN='make check' [BEAT_NAME=check] [BEAT_EVERY=10] [BEAT_CAP=120] bash beat.sh
+#   bash beat.sh --self-test
+#
+# The command's output streams as usual. Every BEAT_EVERY seconds 1 line says the elapsed time and the
+# command's last output line. At BEAT_CAP seconds it stops the command and its children and exits 124.
+# The last line is `beat: PASS <name> <s>s` or `beat: FAIL <name> <s>s (<why>) at: <last line>`.
+# Bash 3.2 safe (macOS /bin/bash).
+set -u
+
+beat_run() {
+  local cmd=$1 name=$2 every=$3 cap=$4
+  local log pid start now el next last rc why
+  log=$(mktemp "${TMPDIR:-/tmp}/beat.XXXXXX")
+  start=$(date +%s)
+  set -m  # the command gets its own process group, so the cap stops its children too
+  ( set -o pipefail; bash -c "$cmd" 2>&1 | tee "$log" ) &
+  pid=$!
+  set +m
+  next=$every why=""
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    now=$(date +%s); el=$((now - start))
+    if [ "$el" -ge "$cap" ]; then
+      why="cap ${cap}s"
+      kill -TERM -- "-$pid" 2>/dev/null; sleep 2; kill -KILL -- "-$pid" 2>/dev/null
+      break
+    fi
+    if [ "$el" -ge "$next" ] && kill -0 "$pid" 2>/dev/null; then
+      last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-160)
+      echo "beat: ${el}s ${name} · last: ${last:-(no output yet)}"
+      next=$((next + every))
+    fi
+  done
+  wait "$pid" 2>/dev/null; rc=$?
+  el=$(( $(date +%s) - start ))
+  last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-160)
+  rm -f "$log"
+  if [ -n "$why" ]; then
+    rc=124
+  elif [ "$rc" -eq 0 ]; then
+    echo "beat: PASS ${name} ${el}s"
+    return 0
+  else
+    why="exit $rc"
+  fi
+  echo "beat: FAIL ${name} ${el}s (${why}) at: ${last}"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=${name}::${why} after ${el}s at: ${last}"; fi
+  return "$rc"
+}
+
+self_test() {
+  local out rc t0
+  fail() { echo "beat self-test FAIL: $1"; echo "$out"; exit 1; }
+  out=$(beat_run 'echo one; sleep 2.5; echo two' quick 1 30); rc=$?
+  [ "$rc" = 0 ] || fail "pass case exit $rc"
+  [ "$(echo "$out" | grep -c '^beat: [0-9]*s quick · last: one$')" -ge 2 ] || fail "want 2+ heartbeats naming the last line"
+  echo "$out" | grep -q '^beat: PASS quick [2-4]s$' || fail "no PASS line"
+  out=$(beat_run 'echo broke at x.gd:12; exit 3' bad 1 30); rc=$?
+  [ "$rc" = 3 ] || fail "fail case exit $rc, want 3"
+  echo "$out" | grep -q '^beat: FAIL bad [01]s (exit 3) at: broke at x.gd:12$' || fail "no FAIL line with the last output"
+  t0=$(date +%s)
+  out=$(beat_run 'echo started; sleep 31.7 & wait' slow 1 2); rc=$?
+  [ "$rc" = 124 ] || fail "cap case exit $rc, want 124"
+  [ $(( $(date +%s) - t0 )) -le 6 ] || fail "cap took over 6s"
+  echo "$out" | grep -q '^beat: FAIL slow [2-4]s (cap 2s) at: started$' || fail "no cap FAIL line"
+  if pgrep -f 'sleep 31.7' >/dev/null 2>&1; then fail "the capped command's child still runs"; fi
+  echo "ok: beat"
+}
+
+if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
+cmd=${BEAT_RUN:?set BEAT_RUN to the command to run}
+name=${BEAT_NAME:-}; [ -n "$name" ] || name=${cmd%% *}
+beat_run "$cmd" "$name" "${BEAT_EVERY:-10}" "${BEAT_CAP:-120}"

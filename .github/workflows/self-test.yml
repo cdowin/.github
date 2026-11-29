@@ -12,6 +12,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash actions/nightly-should-run/should-run.sh --self-test
       - run: bash actions/nightly-report/nightly-report.sh --self-test
+      - run: bash actions/beat/beat.sh --self-test
+      # The action itself, as a caller uses it: a heartbeat line, then PASS.
+      - uses: ./actions/beat
+        with:
+          run: echo warming; sleep 3; echo done
+          name: beat-demo
+          every: 1
+          cap: 20
       # An expression in a description is evaluated by the runner and breaks every caller.
       - name: no expression in action descriptions
         run: |
