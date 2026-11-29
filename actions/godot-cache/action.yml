@@ -4,6 +4,8 @@ description: >
   checkout and before the import, gives each tracked file an mtime made from its git blob, so the engine
   skips rehashing files that did not change, then copies the Mac's cache into .godot. save, after the
   import or check, copies .godot back. With no cache volume (a GitHub-hosted runner) the copies are skipped.
+  Run save even when a capped import stopped at the 3-minute step limit (if: always() and the import step
+  not skipped): a partly imported .godot lets the next run carry on, so a cold import converges (#36).
 inputs:
   mode:
     description: restore or save.

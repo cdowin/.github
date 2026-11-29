@@ -18,7 +18,9 @@ On a push to the default branch, every lane is false when a successful pull_requ
 file recorded the same tree (artifact `tested-<workflow file>-<tree>`, written by actions/tested).
 Anything unknown (a manual or scheduled run, a new branch, too many files, an API error) runs every lane.
 """
+import base64
 import fnmatch
+import re
 import json
 import os
 import sys
@@ -122,6 +124,38 @@ def tested_run(gh, env, tree):
     return None
 
 
+STEP_MAX, JOB_MAX, CAP_MAX = 3, 300, 180  # minutes, minutes, seconds (cdowin/.github#36)
+
+
+def lint_text(name, text):
+    """The step limit (Chris, 2026-11-29: "no more than 3 minutes for any individual step in CI", "a 5 hour
+    total limit"). Reads standard 2-space workflow YAML: a job's keys at 4 spaces, a step's at 8 or more."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = re.match(r"^( *)(?:- )?timeout-minutes:\s*(\d+)\s*(?:#.*)?$", line)
+        if m:
+            indent, minutes = len(m.group(1)), int(m.group(2))
+            if indent == 4 and minutes > JOB_MAX:
+                out.append("%s:%d: job timeout-minutes %d is over %d (5 hours)" % (name, n, minutes, JOB_MAX))
+            elif indent >= 6 and minutes > STEP_MAX:
+                out.append("%s:%d: step timeout-minutes %d is over %d" % (name, n, minutes, STEP_MAX))
+            continue
+        m = re.match(r"^ +cap:\s*'?(\d+)'?\s*(?:#.*)?$", line)
+        if m and int(m.group(1)) > CAP_MAX:
+            out.append("%s:%d: beat cap %ss is over %ss" % (name, n, m.group(1), CAP_MAX))
+    return out
+
+
+def lint(gh, sha):
+    """Every workflow file at the commit, through the contents API (no checkout)."""
+    out = []
+    for f in gh.get("contents/.github/workflows?ref=%s" % sha):
+        if f.get("type") == "file" and f["name"].endswith((".yml", ".yaml")):
+            body = gh.get("contents/%s?ref=%s" % (f["path"], sha))
+            out += lint_text(f["path"], base64.b64decode(body.get("content", "")).decode("utf-8", "replace"))
+    return out
+
+
 def plan(gh, env, event, lanes_text):
     """Returns (lanes dict, tested bool, lines to print)."""
     lanes = parse_lanes(lanes_text)
@@ -168,6 +202,19 @@ def main(argv):
         print("\n".join(lines))
         write_outputs([("lanes", json.dumps(lanes, separators=(",", ":"))), ("any", str(any(lanes.values())).lower()),
                        ("tested", str(tested).lower())])
+        mode = env.get("STEP_LIMIT", "enforce")
+        if mode != "off":
+            try:
+                found = lint(gh, env["GITHUB_SHA"])
+            except Exception as e:  # an API error never blocks CI on the lint alone
+                print("::warning title=step limit::could not read the workflows (%s: %s)" % (type(e).__name__, e))
+                found = []
+            for v in found:
+                print("::%s title=step limit::%s" % ("error" if mode == "enforce" else "warning", v))
+            if found and mode == "enforce":
+                print("step limit: %d over (HQ README \"CI rules\": a step at most 3 minutes, a job at most 5 hours)" % len(found))
+                return 1
+            print("step limit: %s" % ("ok" if not found else "%d over (warn only)" % len(found)))
         return 0
     if argv[1:] == ["record"]:
         tree = tree_of(gh, env["GITHUB_SHA"])
@@ -236,6 +283,28 @@ def self_test():
     eq(got, {"site": True, "game": False, "old": True}, "PR files across pages, with a rename's old path")
     got, _, _ = plan(Fake({}), dict(env, GITHUB_EVENT_NAME="workflow_dispatch"), {}, "game: game/")
     eq(got, {"game": True}, "a manual run runs every lane")
+    wf = """jobs:
+  a:
+    timeout-minutes: 300
+    steps:
+      - uses: x
+        timeout-minutes: 3
+      - name: long
+        timeout-minutes: 4
+      - uses: cdowin/.github/actions/beat@ci-v5
+        with:
+          cap: 200
+  b:
+    timeout-minutes: 301
+"""
+    got = lint_text("w.yml", wf)
+    eq([g.split(": ", 1)[1] for g in got], ["step timeout-minutes 4 is over 3", "beat cap 200s is over 180s",
+                                             "job timeout-minutes 301 is over 300 (5 hours)"], "lint finds the 3 over the limit")
+    eq(lint_text("ok.yml", "jobs:\n  a:\n    timeout-minutes: 10\n    steps:\n      - run: x\n        timeout-minutes: 2\n"), [], "lint passes a clean file")
+    enc = base64.b64encode(wf.encode()).decode()
+    f = Fake({"contents/.github/workflows?ref=S": [{"type": "file", "name": "w.yml", "path": ".github/workflows/w.yml"}],
+              "contents/.github/workflows/w.yml?ref=S": {"content": enc}})
+    eq(len(lint(f, "S")), 3, "lint reads the workflows through the API")
     for f in fails:
         print("FAIL plan:", f)
     if not fails:

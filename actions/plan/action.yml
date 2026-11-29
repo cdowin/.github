@@ -11,8 +11,13 @@ inputs:
       One lane per line, as name then a colon then patterns. A dot is every file, dir/ is a prefix,
       a leading ! excludes, anything else is a glob. Empty means every file except Markdown and .claude/.
     default: ''
+  step-limit:
+    description: >
+      enforce (default) fails the job when a workflow has a step timeout-minutes over 3, a job timeout-minutes
+      over 300 or a beat cap over 180 (HQ README CI rules); warn only annotates; off skips it.
+    default: enforce
   token:
-    description: A token that reads the repo's pulls, compares and Actions artifacts.
+    description: A token that reads the repo's pulls, compares, contents and Actions artifacts.
     default: ${{ github.token }}
 outputs:
   lanes:
@@ -31,5 +36,6 @@ runs:
       shell: bash
       env:
         LANES: ${{ inputs.lanes }}
+        STEP_LIMIT: ${{ inputs.step-limit }}
         TOKEN: ${{ inputs.token }}
       run: python3 "$GITHUB_ACTION_PATH/plan.py" plan
