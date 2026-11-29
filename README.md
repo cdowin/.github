@@ -4,7 +4,7 @@ Default issue forms and the pull request template for every repo owned by `cdowi
 
 The process lives in `cdowin/signalandecho` (README and skill `work-intake`). This repo is public: never put private text here.
 
-`actions/` holds shared composite actions that public repos can call (a public repo cannot use an action from a private one): `cdowin/.github/actions/nightly-should-run@main`, `cdowin/.github/actions/nightly-report@main`, and `cdowin/.github/actions/beat@beat-v1`, which runs 1 CI step with a heartbeat every 10s, a cap and 1 final line (cdowin/signalandecho#346).
+`actions/` holds shared composite actions that public repos can call (a public repo cannot use an action from a private one): `cdowin/.github/actions/nightly-should-run@main`, `cdowin/.github/actions/nightly-report@main`, and `cdowin/.github/actions/beat@beat-v1`, which runs 1 CI step with a heartbeat every 10s, a cap and 1 final line (cdowin/signalandecho#346). Pinned at `ci-v1`: `actions/plan` (a tiny first job: which lanes the change touches, and nothing on main when a passed PR tested the same tree), `actions/tested` (the gate's last step on a PR: records the tree) and `actions/godot-cache` (the Godot import cache on the Mac, #28).
 
 `nightly-report` inputs: `results` (`check|status|log` lines or JSON), `needs-json` (`${{ toJSON(needs) }}` from a separate report job; a cancelled or timed-out job becomes a failure), `needs-ignore`, `logs-dir`, `items-file` (`check/item|status|log` lines; one issue per failing item), `max-issues` (default 10), `labels` (default `bug`; `nightly` is always added, and `status:ready` when the repo has it; no agent label), `artifact-name`, `token`.
 

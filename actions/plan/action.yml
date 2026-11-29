@@ -1,0 +1,35 @@
+name: Plan
+description: >
+  What this CI run must test (cdowin/.github#28). Run it first, in a tiny job with no checkout. It reads
+  the changed files from the GitHub API and outputs one true or false per lane. On a push to the default
+  branch every lane is false when a passed pull_request run of this workflow tested the same tree, as
+  recorded by actions/tested. Anything unknown runs every lane. Needs permissions actions read,
+  contents read and pull-requests read. Use fromJSON(needs.plan.outputs.lanes).NAME in a job's if.
+inputs:
+  lanes:
+    description: >
+      One lane per line, as name then a colon then patterns. A dot is every file, dir/ is a prefix,
+      a leading ! excludes, anything else is a glob. Empty means every file except Markdown and .claude/.
+    default: ''
+  token:
+    description: A token that reads the repo's pulls, compares and Actions artifacts.
+    default: ${{ github.token }}
+outputs:
+  lanes:
+    description: JSON object, lane name to true or false.
+    value: ${{ steps.plan.outputs.lanes }}
+  any:
+    description: true when any lane runs.
+    value: ${{ steps.plan.outputs.any }}
+  tested:
+    description: true when a passed PR run already tested this tree.
+    value: ${{ steps.plan.outputs.tested }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        LANES: ${{ inputs.lanes }}
+        TOKEN: ${{ inputs.token }}
+      run: python3 "$GITHUB_ACTION_PATH/plan.py" plan

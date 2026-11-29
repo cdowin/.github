@@ -1,0 +1,24 @@
+name: Tested
+description: >
+  Record that a pull_request run passed on this tree, so the push to main skips it (cdowin/.github#28).
+  Make it the last step of the gate job, after the check that every lane passed. On other events it does
+  nothing. No checkout is needed. Needs permissions contents read.
+inputs:
+  token:
+    description: A token that reads the repo's commits.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - id: record
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: python3 "$GITHUB_ACTION_PATH/../plan/plan.py" record
+    - if: github.event_name == 'pull_request'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.record.outputs.name }}
+        path: ${{ runner.temp }}/tested-tree
+        retention-days: 14
