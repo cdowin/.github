@@ -13,6 +13,8 @@ jobs:
       - run: bash actions/nightly-should-run/should-run.sh --self-test
       - run: bash actions/nightly-report/nightly-report.sh --self-test
       - run: bash actions/beat/beat.sh --self-test
+      - run: python3 actions/plan/plan.py --self-test
+      - run: bash actions/godot-cache/godot-cache.sh --self-test
       # The action itself, as a caller uses it: a heartbeat line, then PASS.
       - uses: ./actions/beat
         with:
@@ -55,3 +57,29 @@ jobs:
           t push '' 'x' pass
           t push true 'x' pass
           t workflow_dispatch '' 'x' pass
+  # plan and tested against the real API, on this PR: this PR's files are under actions/, none under no-such-dir/.
+  plan-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: actions
+      - id: plan
+        uses: ./actions/plan
+        with:
+          lanes: |
+            actions: actions/
+            nothing: no-such-dir/
+      - env:
+          LANES: ${{ steps.plan.outputs.lanes }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "$LANES"
+          python3 -c 'import json,os,sys; l=json.loads(os.environ["LANES"]); sys.exit(0 if l["nothing"] is False and (l["actions"] or os.environ["EVENT"]!="pull_request") else 1)'
+      - uses: ./actions/tested
+

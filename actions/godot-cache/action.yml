@@ -1,0 +1,29 @@
+name: Godot cache
+description: >
+  Keep a Godot project's .godot folder on the Mac between jobs (cdowin/.github#28). restore, after the
+  checkout and before the import, gives each tracked file an mtime made from its git blob, so the engine
+  skips rehashing files that did not change, then copies the Mac's cache into .godot. save, after the
+  import or check, copies .godot back. With no cache volume (a GitHub-hosted runner) the copies are skipped.
+inputs:
+  mode:
+    description: restore or save.
+    required: true
+  project:
+    description: The folder that holds project.godot.
+    default: '.'
+  key:
+    description: The cache's name on the Mac. Default is the repository name.
+    default: ${{ github.event.repository.name }}
+  root:
+    description: The cache volume's mount point.
+    default: /cache/godot
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        PROJECT: ${{ inputs.project }}
+        KEY: ${{ inputs.key }}
+        ROOT: ${{ inputs.root }}
+      run: bash "$GITHUB_ACTION_PATH/godot-cache.sh"
