@@ -12,6 +12,9 @@
 # Bash 3.2 safe (macOS /bin/bash).
 set -u
 
+# A heartbeat line is plain text: no colour codes, no carriage return, at most 160 characters.
+plain() { sed -e $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | tr -d '\r' | cut -c1-160; }
+
 beat_run() {
   local cmd=$1 name=$2 every=$3 cap=$4 watch=${5:-}
   local log pid start now el next last rc why
@@ -32,9 +35,9 @@ beat_run() {
     fi
     if [ "$el" -ge "$next" ] && kill -0 "$pid" 2>/dev/null; then
       if [ -n "$watch" ] && [ -s "$watch" ]; then
-        last="$(tail -n 1 "$watch" 2>/dev/null | tr -d '\r' | cut -c1-160) ($(wc -l < "$watch" | tr -d ' ') lines in $watch)"
+        last="$(tail -n 1 "$watch" 2>/dev/null | plain) ($(wc -l < "$watch" | tr -d ' ') lines in $watch)"
       else
-        last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-160)
+        last=$(tail -n 1 "$log" 2>/dev/null | plain)
       fi
       echo "beat: ${el}s ${name} · last: ${last:-(no output yet)}"
       next=$((next + every))
@@ -42,7 +45,7 @@ beat_run() {
   done
   wait "$pid" 2>/dev/null; rc=$?
   el=$(( $(date +%s) - start ))
-  last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-160)
+  last=$(tail -n 1 "$log" 2>/dev/null | plain)
   rm -f "$log"
   if [ -n "$why" ]; then
     rc=124
@@ -64,7 +67,7 @@ self_test() {
   [ "$rc" = 0 ] || fail "pass case exit $rc"
   [ "$(echo "$out" | grep -c '^beat: [0-9]*s quick · last: one$')" -ge 2 ] || fail "want 2+ heartbeats naming the last line"
   echo "$out" | grep -q '^beat: PASS quick [2-4]s$' || fail "no PASS line"
-  w=$(mktemp); out=$(beat_run "echo quiet; echo a > $w; echo scene-12 >> $w; sleep 2.5" logged 1 30 "$w"); rm -f "$w"
+  w=$(mktemp); out=$(beat_run "echo quiet; echo a > $w; printf '\\033[90mscene-12\\033[0m\\n' >> $w; sleep 2.5" logged 1 30 "$w"); rm -f "$w"
   echo "$out" | grep -q '^beat: [0-9]*s logged · last: scene-12 (2 lines in ' || fail "want the log file's last line and count"
   out=$(beat_run 'echo broke at x.gd:12; exit 3' bad 1 30); rc=$?
   [ "$rc" = 3 ] || fail "fail case exit $rc, want 3"
