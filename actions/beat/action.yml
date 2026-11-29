@@ -16,8 +16,8 @@ inputs:
     description: Seconds between heartbeat lines.
     default: '10'
   cap:
-    description: Seconds before the command is stopped. Keep it near twice a normal run.
-    default: '120'
+    description: Seconds before the command is stopped, at most 180 (the studio's 3-minute step limit). Keep it near twice a normal run.
+    default: '180'
   log:
     description: A file the command writes its output to. Each heartbeat shows its last line and line count.
     default: ''
