@@ -1,0 +1,34 @@
+name: Beat
+description: >
+  Run 1 command with a heartbeat, a hard cap and 1 final status line (cdowin/signalandecho#346).
+  The output streams as usual. Every few seconds 1 line gives the elapsed time and the last output line.
+  At the cap it stops the command and its children and fails with exit 124. The last line is
+  "beat: PASS name 12s" or "beat: FAIL name 12s (why) at: last line", plus an error annotation.
+  Use it in place of a run step that can take over 10 seconds.
+inputs:
+  run:
+    description: The command, run with bash.
+    required: true
+  name:
+    description: The name in each line. Default is the command's first word.
+    default: ''
+  every:
+    description: Seconds between heartbeat lines.
+    default: '10'
+  cap:
+    description: Seconds before the command is stopped. Keep it near twice a normal run.
+    default: '120'
+  working-directory:
+    description: Directory to run the command in.
+    default: '.'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BEAT_RUN: ${{ inputs.run }}
+        BEAT_NAME: ${{ inputs.name }}
+        BEAT_EVERY: ${{ inputs.every }}
+        BEAT_CAP: ${{ inputs.cap }}
+      run: bash "$GITHUB_ACTION_PATH/beat.sh"
