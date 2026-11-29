@@ -2,6 +2,7 @@
 # godot-cache: restore or save a Godot project's .godot in the Mac's cache volume (cdowin/.github#28).
 #   MODE=restore|save PROJECT=. KEY=<name> ROOT=/cache/godot bash godot-cache.sh
 #   bash godot-cache.sh --self-test
+# Plain tar, no rsync: the studio image has no rsync (cdowin/.github#34).
 # restore first sets each tracked file's mtime from its git blob: a file that did not change gets the same
 # mtime as in the run that saved the cache, so the engine trusts its import record and does not rehash it.
 # A changed file gets a new mtime, so the engine checks and re-imports it.
@@ -35,13 +36,14 @@ run() {
       if [ ! -d "$root" ] || [ ! -w "$root" ]; then echo "godot-cache: no writable $root: nothing restored"; return 0; fi
       if [ ! -d "$dir" ]; then echo "godot-cache: no cache for $key yet: the import starts cold"; return 0; fi
       mkdir -p "$project/.godot"
-      rsync -a "$dir/" "$project/.godot/"
+      (cd "$dir" && tar cf - .) | (cd "$project/.godot" && tar xf -)
       echo "godot-cache: restored $(du -sh "$project/.godot" | cut -f1) for $key in $(( $(date +%s) - start ))s" ;;
     save)
       if [ ! -d "$root" ] || [ ! -w "$root" ]; then echo "godot-cache: no writable $root: nothing saved"; return 0; fi
       if [ ! -d "$project/.godot" ]; then echo "godot-cache: no $project/.godot: nothing saved"; return 0; fi
       local tmp="$dir.tmp.$$"
-      rsync -a --delete --exclude '*.log' --exclude 'proofs/' "$project/.godot/" "$tmp/"
+      mkdir -p "$tmp"
+      (cd "$project/.godot" && tar cf - --exclude='*.log' --exclude='./proofs' .) | (cd "$tmp" && tar xf -)
       if [ -d "$dir" ]; then mv "$dir" "$dir.old.$$"; fi
       mv "$tmp" "$dir"
       rm -rf "$dir.old.$$"
@@ -67,9 +69,10 @@ self_test() {
   b2=$(python3 -c 'import os,sys; print(int(os.stat(sys.argv[1]).st_mtime))' game/b.gd)
   [ "$a1" = "$a2" ] || fail "an unchanged file's mtime moved ($a1 then $a2)"
   [ "$a2" != "$b2" ] || fail "a changed file got an unchanged file's mtime"
-  mkdir -p game/.godot/imported && echo x > game/.godot/imported/a.ctex && echo log > game/.godot/check.log
+  mkdir -p game/.godot/imported game/.godot/proofs && echo x > game/.godot/imported/a.ctex && echo log > game/.godot/check.log
+  echo 0 > game/.godot/proofs/check.rc
   out=$(run save game cache "$t/root") || fail "save"
-  [ -f "$t/root/cache/imported/a.ctex" ] && [ ! -f "$t/root/cache/check.log" ] || fail "save copies .godot without logs"
+  [ -f "$t/root/cache/imported/a.ctex" ] && [ ! -f "$t/root/cache/check.log" ] && [ ! -d "$t/root/cache/proofs" ] || fail "save copies .godot without logs and proofs"
   rm -rf game/.godot
   out=$(run restore game cache "$t/root") || fail "warm restore"
   [ -f game/.godot/imported/a.ctex ] || fail "warm restore brings .godot back"

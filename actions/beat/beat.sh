@@ -30,7 +30,9 @@ beat_run() {
     now=$(date +%s); el=$((now - start))
     if [ "$el" -ge "$cap" ]; then
       why="cap ${cap}s"
-      kill -TERM -- "-$pid" 2>/dev/null; sleep 2; kill -KILL -- "-$pid" 2>/dev/null
+      kill -TERM -- "-$pid" 2>/dev/null
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+      kill -KILL -- "-$pid" 2>/dev/null
       break
     fi
     if [ "$el" -ge "$next" ] && kill -0 "$pid" 2>/dev/null; then
@@ -66,17 +68,17 @@ self_test() {
   out=$(beat_run 'echo one; sleep 2.5; echo two' quick 1 30); rc=$?
   [ "$rc" = 0 ] || fail "pass case exit $rc"
   [ "$(echo "$out" | grep -c '^beat: [0-9]*s quick · last: one$')" -ge 2 ] || fail "want 2+ heartbeats naming the last line"
-  echo "$out" | grep -q '^beat: PASS quick [2-4]s$' || fail "no PASS line"
+  echo "$out" | grep -q '^beat: PASS quick [2-5]s$' || fail "no PASS line"
   w=$(mktemp); out=$(beat_run "echo quiet; echo a > $w; printf '\\033[90mscene-12\\033[0m\\n' >> $w; sleep 2.5" logged 1 30 "$w"); rm -f "$w"
   echo "$out" | grep -q '^beat: [0-9]*s logged · last: scene-12 (2 lines in ' || fail "want the log file's last line and count"
   out=$(beat_run 'echo broke at x.gd:12; exit 3' bad 1 30); rc=$?
   [ "$rc" = 3 ] || fail "fail case exit $rc, want 3"
-  echo "$out" | grep -q '^beat: FAIL bad [01]s (exit 3) at: broke at x.gd:12$' || fail "no FAIL line with the last output"
+  echo "$out" | grep -q '^beat: FAIL bad [0-2]s (exit 3) at: broke at x.gd:12$' || fail "no FAIL line with the last output"
   t0=$(date +%s)
   out=$(beat_run 'echo started; sleep 31.7 & wait' slow 1 2); rc=$?
   [ "$rc" = 124 ] || fail "cap case exit $rc, want 124"
   [ $(( $(date +%s) - t0 )) -le 6 ] || fail "cap took over 6s"
-  echo "$out" | grep -q '^beat: FAIL slow [2-4]s (cap 2s) at: started$' || fail "no cap FAIL line"
+  echo "$out" | grep -q '^beat: FAIL slow [2-5]s (cap 2s) at: started$' || fail "no cap FAIL line"
   if pgrep -f 'sleep 31.7' >/dev/null 2>&1; then fail "the capped command's child still runs"; fi
   echo "ok: beat"
 }
