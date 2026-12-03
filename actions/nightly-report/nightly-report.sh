@@ -11,6 +11,7 @@ if [ "${1:-}" = "--self-test" ]; then
   mkdir "$t/bin" "$t/logs"
   cat > "$t/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
+[ -n "${GH_REPO:-}" ] || { echo "gh: not a git repository and no GH_REPO" >&2; exit 1; }
 echo "gh $*" >> "$NR_CALLS"
 prev=""
 for a in "$@"; do [ "$prev" = "--body-file" ] && cat "$a" >> "$NR_CALLS"; prev="$a"; done
@@ -81,6 +82,8 @@ FAKE
   exit 0
 fi
 
+# A report job has no checkout, so gh cannot read the repo from git: name it.
+export GH_REPO="${GH_REPO:-${NR_REPO:?NR_REPO is required}}"
 results="${NR_RESULTS:-}"
 needs="${NR_NEEDS:-}"
 items_file="${NR_ITEMS_FILE:-}"
