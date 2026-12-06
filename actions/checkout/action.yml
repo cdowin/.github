@@ -1,0 +1,22 @@
+name: Checkout
+description: >
+  Check out one commit in seconds on the studio pool (cdowin/trail#1531). The pool keeps a repo's git
+  objects on each Mac (STUDIO_REPO_CACHE); this fetches only what is new into that kept copy and the
+  work tree borrows the rest. A 1.5 GB tree took 47 to 154 s with a fresh clone and takes 4 s this way.
+  The first run on a Mac fills the kept copy. Off the pool the kept copy starts empty: a plain depth-1
+  fetch. Git LFS files stay pointers unless lfs is true.
+inputs:
+  token:
+    description: A token that can read the repository.
+    default: ${{ github.token }}
+  lfs:
+    description: true to download Git LFS files into the work tree.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        LFS: ${{ inputs.lfs }}
+      run: bash "$GITHUB_ACTION_PATH/checkout.sh"
