@@ -25,7 +25,7 @@ inputs:
   step-limit:
     description: >
       enforce (default) fails the job when a workflow has a step timeout-minutes over 3, a job timeout-minutes
-      over 300 or a beat cap over 180 (HQ README CI rules); warn only annotates; off skips it.
+      over 300 or a beat cap over 120 (HQ README CI rules); warn only annotates; off skips it.
     default: enforce
   token:
     description: A token that reads the repo's pulls, compares, contents and Actions artifacts.

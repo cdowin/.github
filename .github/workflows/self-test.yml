@@ -16,6 +16,7 @@ jobs:
       - run: python3 actions/plan/plan.py --self-test
       - run: bash actions/godot-cache/godot-cache.sh --self-test
       - run: bash actions/node-modules/node-modules.sh --self-test
+      - run: bash actions/checkout/checkout.sh --self-test
       # The action itself, as a caller uses it: a heartbeat line, then PASS.
       - uses: ./actions/beat
         with:
