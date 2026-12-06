@@ -2,7 +2,7 @@
 # beat: run 1 command with a heartbeat, a hard cap and 1 final status line (cdowin/signalandecho#346).
 # Chris, 2026-11-29: "We should never suffer in silence." and "CI should take seconds."
 #
-#   BEAT_RUN='make check' [BEAT_NAME=check] [BEAT_EVERY=10] [BEAT_CAP=180] [BEAT_LOG=.godot/check.log] bash beat.sh
+#   BEAT_RUN='make check' [BEAT_NAME=check] [BEAT_EVERY=10] [BEAT_CAP=120] [BEAT_LOG=.godot/check.log] bash beat.sh
 #   bash beat.sh --self-test
 #
 # The command's output streams as usual. Every BEAT_EVERY seconds 1 line says the elapsed time and the
@@ -81,18 +81,18 @@ self_test() {
   echo "$out" | grep -q '^beat: FAIL slow [2-5]s (cap 2s) at: started$' || fail "no cap FAIL line"
   if pgrep -f 'sleep 31.7' >/dev/null 2>&1; then fail "the capped command's child still runs"; fi
   out=$(BEAT_RUN='true' BEAT_CAP=200 bash "$0" 2>&1); rc=$?
-  [ "$rc" = 2 ] && echo "$out" | grep -q "over the 180s step limit" || fail "a cap over 180s should be refused (rc $rc)"
+  [ "$rc" = 2 ] && echo "$out" | grep -q "over the 120s step limit" || fail "a cap over 120s should be refused (rc $rc)"
   echo "ok: beat"
 }
 
 if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
 cmd=${BEAT_RUN:?set BEAT_RUN to the command to run}
 name=${BEAT_NAME:-}; [ -n "$name" ] || name=${cmd%% *}
-cap=${BEAT_CAP:-180}
-# Chris, 2026-11-29: "no more than 3 minutes for any individual step in CI" (cdowin/.github#36).
-if [ "$cap" -gt 180 ] 2>/dev/null; then
-  echo "beat: FAIL $name: cap ${cap}s is over the 180s step limit. Break the step up (HQ README \"CI rules\")."
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=${name}::cap ${cap}s is over the 180s step limit"; fi
+cap=${BEAT_CAP:-120}
+# Chris, 2026-12-06: "no CI step should be more than 2 minutes" (cdowin/.github#36 set 3; now 2).
+if [ "$cap" -gt 120 ] 2>/dev/null; then
+  echo "beat: FAIL $name: cap ${cap}s is over the 120s step limit. Break the step up (HQ README \"CI rules\")."
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=${name}::cap ${cap}s is over the 120s step limit"; fi
   exit 2
 fi
 beat_run "$cmd" "$name" "${BEAT_EVERY:-10}" "$cap" "${BEAT_LOG:-}"
