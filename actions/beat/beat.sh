@@ -80,8 +80,8 @@ self_test() {
   [ $(( $(date +%s) - t0 )) -le 6 ] || fail "cap took over 6s"
   echo "$out" | grep -q '^beat: FAIL slow [2-5]s (cap 2s) at: started$' || fail "no cap FAIL line"
   if pgrep -f 'sleep 31.7' >/dev/null 2>&1; then fail "the capped command's child still runs"; fi
-  out=$(BEAT_RUN='true' BEAT_CAP=200 bash "$0" 2>&1); rc=$?
-  [ "$rc" = 2 ] && echo "$out" | grep -q "over the 120s step limit" || fail "a cap over 120s should be refused (rc $rc)"
+  out=$(BEAT_RUN='true' BEAT_CAP=400 bash "$0" 2>&1); rc=$?
+  [ "$rc" = 2 ] && echo "$out" | grep -q "over the 360s hard cutoff" || fail "a cap over 360s should be refused (rc $rc)"
   echo "ok: beat"
 }
 
@@ -89,10 +89,10 @@ if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
 cmd=${BEAT_RUN:?set BEAT_RUN to the command to run}
 name=${BEAT_NAME:-}; [ -n "$name" ] || name=${cmd%% *}
 cap=${BEAT_CAP:-120}
-# Chris, 2026-12-06: "no CI step should be more than 2 minutes" (cdowin/.github#36 set 3; now 2).
-if [ "$cap" -gt 120 ] 2>/dev/null; then
-  echo "beat: FAIL $name: cap ${cap}s is over the 120s step limit. Break the step up (HQ README \"CI rules\")."
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=${name}::cap ${cap}s is over the 120s step limit"; fi
+# Chris, 2026-12-17: "no more than 6 minutes ever"; the 2-minute target is judged on a normal-speed host (cdowin/signalandecho#471).
+if [ "$cap" -gt 360 ] 2>/dev/null; then
+  echo "beat: FAIL $name: cap ${cap}s is over the 360s hard cutoff. Break the step up (HQ README \"CI rules\")."
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=${name}::cap ${cap}s is over the 360s hard cutoff"; fi
   exit 2
 fi
 beat_run "$cmd" "$name" "${BEAT_EVERY:-10}" "$cap" "${BEAT_LOG:-}"

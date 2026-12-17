@@ -127,12 +127,12 @@ def tested_run(gh, env, tree):
     return None
 
 
-STEP_MAX, JOB_MAX, CAP_MAX = 2, 300, 120  # minutes, minutes, seconds (cdowin/.github#36; 2 since 2026-12-06)
+STEP_MAX, JOB_MAX, CAP_MAX = 6, 300, 360  # minutes, minutes, seconds: the hard cutoffs (cdowin/signalandecho#471)
 
 
 def lint_text(name, text):
-    """The step limit (Chris, 2026-12-06: "no CI step should be more than 2 minutes"; 2026-11-29: "a 5 hour
-    total limit"). Reads standard 2-space workflow YAML: a job's keys at 4 spaces, a step's at 8 or more."""
+    """The hard cutoffs (Chris, 2026-12-17: "no more than 6 minutes ever"; the 2-minute target is judged on a normal-speed host (cdowin/signalandecho#471); 2026-11-29: "a 5 hour
+    total limit"). A step's 2-minute target is a trend on ci-board, not a stop here. Reads standard 2-space workflow YAML: a job's keys at 4 spaces, a step's at 8 or more."""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         m = re.match(r"^( *)(?:- )?timeout-minutes:\s*(\d+)\s*(?:#.*)?$", line)
@@ -218,7 +218,7 @@ def main(argv):
             for v in found:
                 print("::%s title=step limit::%s" % ("error" if mode == "enforce" else "warning", v))
             if found and mode == "enforce":
-                print("step limit: %d over (HQ README \"CI rules\": a step at most 2 minutes, a job at most 5 hours)" % len(found))
+                print("step limit: %d over (HQ README \"CI rules\": a step at most 6 minutes, a job at most 5 hours)" % len(found))
                 return 1
             print("step limit: %s" % ("ok" if not found else "%d over (warn only)" % len(found)))
         return 0
@@ -306,16 +306,18 @@ def self_test():
     steps:
       - uses: x
         timeout-minutes: 2
+      - name: on bahamut
+        timeout-minutes: 6
       - name: long
-        timeout-minutes: 3
+        timeout-minutes: 7
       - uses: cdowin/.github/actions/beat@ci-v5
         with:
-          cap: 200
+          cap: 400
   b:
     timeout-minutes: 301
 """
     got = lint_text("w.yml", wf)
-    eq([g.split(": ", 1)[1] for g in got], ["step timeout-minutes 3 is over 2", "beat cap 200s is over 120s",
+    eq([g.split(": ", 1)[1] for g in got], ["step timeout-minutes 7 is over 6", "beat cap 400s is over 360s",
                                              "job timeout-minutes 301 is over 300 (5 hours)"], "lint finds the 3 over the limit")
     eq(lint_text("ok.yml", "jobs:\n  a:\n    timeout-minutes: 10\n    steps:\n      - run: x\n        timeout-minutes: 2\n"), [], "lint passes a clean file")
     enc = base64.b64encode(wf.encode()).decode()
