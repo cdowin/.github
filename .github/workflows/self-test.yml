@@ -59,7 +59,7 @@ jobs:
           t push '' 'x' pass
           t push true 'x' pass
           t workflow_dispatch '' 'x' pass
-  # plan and tested against the real API, on this PR: this PR's files are under actions/, none under no-such-dir/.
+  # plan and tested against the real API, on this PR: some file changed (a README-only PR too), none under no-such-dir/.
   plan-live:
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -75,13 +75,13 @@ jobs:
         uses: ./actions/plan
         with:
           lanes: |
-            actions: actions/
+            changed: .
             nothing: no-such-dir/
       - env:
           LANES: ${{ steps.plan.outputs.lanes }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "$LANES"
-          python3 -c 'import json,os,sys; l=json.loads(os.environ["LANES"]); sys.exit(0 if l["nothing"] is False and (l["actions"] or os.environ["EVENT"]!="pull_request") else 1)'
+          python3 -c 'import json,os,sys; l=json.loads(os.environ["LANES"]); sys.exit(0 if l["nothing"] is False and (l["changed"] or os.environ["EVENT"]!="pull_request") else 1)'
       - uses: ./actions/tested
 
