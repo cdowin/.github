@@ -31,6 +31,23 @@ engine_of() {  # the engine version a cache belongs to: ENGINE, else project.god
   sed -n 's/^config\/features=PackedStringArray("\([0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' "$1/project.godot" 2>/dev/null | head -1
 }
 
+STAMP=.godot-cache-restored
+
+has_fs_cache() { [ -n "$(find "$1/editor" -maxdepth 1 -name 'filesystem_cache*' 2>/dev/null | head -1)" ]; }
+
+locked() {  # locked ROOT KEY -s|-x CMD...: run CMD under the key's lock, a file beside the key folders
+  local lock="$1/.$2.lock" how=$3; shift 3
+  if command -v flock >/dev/null; then flock "$how" -w 300 "$lock" "$@"; return; fi
+  # No flock (macOS): an exclusive mkdir lock; one left by a killed job clears after 10 minutes.
+  local waited=0 rc=0
+  until mkdir "$lock.d" 2>/dev/null; do
+    find "$lock.d" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null || true
+    sleep 1; waited=$((waited + 1)); [ "$waited" -lt 300 ] || { echo "godot-cache: lock $lock held 300s" >&2; return 1; }
+  done
+  "$@" || rc=$?
+  rmdir "$lock.d"; return "$rc"
+}
+
 run() {
   local mode=$1 project=$2 key=$3 root=$4 start dir engine
   start=$(date +%s)
@@ -40,21 +57,32 @@ run() {
     restore)
       (cd "$project" && cd "$(git rev-parse --show-toplevel)" && blob_mtimes)
       if [ ! -d "$root" ] || [ ! -w "$root" ]; then echo "godot-cache: no writable $root: nothing restored"; return 0; fi
-      if [ ! -d "$dir" ]; then echo "godot-cache: no cache for $key yet: the import starts cold"; return 0; fi
       mkdir -p "$project/.godot"
-      (cd "$dir" && tar cf - .) | (cd "$project/.godot" && tar xf -)
+      # The restore time: save compares Godot's filesystem_cache against it to see whether the import finished.
+      touch "$project/.godot/$STAMP"
+      if [ ! -d "$dir" ]; then echo "godot-cache: no cache for $key yet: the import starts cold"; return 0; fi
+      # Shared lock: a save never swaps the folder out while this copy reads it.
+      locked "$root" "$key" -s sh -c 'cd "$1" && tar cf - .' sh "$dir" | (cd "$project/.godot" && tar xf -)
       echo "godot-cache: restored $(du -sh "$project/.godot" | cut -f1) for $key (engine ${engine:-any}) in $(( $(date +%s) - start ))s" ;;
     save)
       if [ ! -d "$root" ] || [ ! -w "$root" ]; then echo "godot-cache: no writable $root: nothing saved"; return 0; fi
       if [ ! -d "$project/.godot" ]; then echo "godot-cache: no $project/.godot: nothing saved"; return 0; fi
       mkdir -p "$(dirname "$dir")"
-      local tmp="$dir.tmp.$$"
-      mkdir -p "$tmp"
-      (cd "$project/.godot" && tar cf - --exclude='*.log' --exclude='./proofs' .) | (cd "$tmp" && tar xf -)
-      if [ -d "$dir" ]; then mv "$dir" "$dir.old.$$"; fi
-      mv "$tmp" "$dir"
-      rm -rf "$dir.old.$$"
-      touch "$dir"  # the prune in HQ runner/up keeps what was used recently
+      # Godot writes .godot/editor/filesystem_cache* only when an import finishes (#49). An import stopped at its
+      # cap leaves the restored one, older than the restore stamp. Saving that over a finished cache makes every
+      # later capped run re-import from the start, so the good cache stays. A cache that never finished (a cold
+      # start) still saves its progress: the next run carries on from it (#36).
+      if has_fs_cache "$dir" && [ -f "$project/.godot/$STAMP" ] &&
+        [ -z "$(find "$project/.godot/editor" -maxdepth 1 -name 'filesystem_cache*' -newer "$project/.godot/$STAMP" 2>/dev/null)" ]; then
+        touch "$dir"
+        echo "godot-cache: the import did not finish: kept the finished cache for $key (engine ${engine:-any}), nothing saved"
+        return 0
+      fi
+      # mktemp, never $$: each job container has its own PID space, so 2 jobs got the same $$ (#49).
+      local tmp; tmp=$(mktemp -d "$dir.tmp.XXXXXX")
+      (cd "$project/.godot" && tar cf - --exclude='*.log' --exclude='./proofs' --exclude="./$STAMP" .) | (cd "$tmp" && tar xf -)
+      # Two jobs of one repo (game, expedition) can save the same key at once: the swap holds the key's lock.
+      locked "$root" "$key" -x sh -c 'if [ -d "$1" ]; then mv "$1" "$2.old"; fi; mv "$2" "$1"; rm -rf "$2.old"; touch "$1"' sh "$dir" "$tmp"
       echo "godot-cache: saved $(du -sh "$dir" | cut -f1) for $key (engine ${engine:-any}) in $(( $(date +%s) - start ))s" ;;
     *) echo "godot-cache: MODE must be restore or save, not '$mode'"; return 1 ;;
   esac
@@ -87,6 +115,29 @@ self_test() {
   [ -f game/.godot/imported/a.ctex ] || fail "warm restore brings .godot back"
   out=$(ENGINE=4.8 run restore game cache "$t/root") && echo "$out" | grep -q "no cache for cache yet" || fail "another engine version starts cold"
   out=$(run save game cache "$t/missing") && echo "$out" | grep -q "nothing saved" || fail "no volume skips the save"
+  # #49: an import that did not finish never saves over a finished cache; a finished one saves.
+  rm -rf game/.godot "$t/root/cache"
+  run restore game cache "$t/root" >/dev/null
+  mkdir -p game/.godot/editor game/.godot/imported && echo cold > game/.godot/imported/a.ctex
+  out=$(run save game cache "$t/root") && echo "$out" | grep -q "saved" || fail "a cold import that did not finish saves its progress"
+  rm -rf game/.godot
+  run restore game cache "$t/root" >/dev/null; sleep 1
+  echo done > game/.godot/editor/filesystem_cache10 && echo good > game/.godot/imported/a.ctex
+  out=$(run save game cache "$t/root") && echo "$out" | grep -q "saved" || fail "a finished import saves"
+  rm -rf game/.godot
+  run restore game cache "$t/root" >/dev/null
+  echo partial > game/.godot/imported/a.ctex
+  out=$(run save game cache "$t/root") && echo "$out" | grep -q "did not finish" || fail "an unfinished import over a finished cache saves nothing"
+  [ "$(cat "$t/root/cache/4.7/imported/a.ctex")" = good ] || fail "the finished cache stays after an unfinished import"
+  [ ! -e "$t/root/cache/4.7/.godot-cache-restored" ] || fail "the restore stamp is never saved"
+  # Two jobs save the same key at once (game and expedition): both succeed, and 1 whole cache is left.
+  sleep 1; touch game/.godot/editor/filesystem_cache10
+  cp -R game "$t/other"
+  run save game cache "$t/root" > "$t/s1" 2>&1 & p1=$!
+  run save "$t/other" cache "$t/root" > "$t/s2" 2>&1 & p2=$!
+  wait "$p1" && wait "$p2" || { out=$(cat "$t/s1" "$t/s2"); fail "concurrent saves"; }
+  out=$(cat "$t/s1" "$t/s2"); ! grep -q "mv:" "$t/s1" "$t/s2" || fail "concurrent saves race in the swap"
+  [ -f "$t/root/cache/4.7/imported/a.ctex" ] && [ -z "$(ls -d "$t/root/cache/"*.tmp.* "$t/root/cache/"*.old.* 2>/dev/null)" ] || fail "concurrent saves leave 1 whole cache"
   echo "ok: godot-cache"
 }
 
