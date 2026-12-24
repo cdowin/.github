@@ -2,7 +2,8 @@ name: Tested
 description: >
   Record that a pull_request run passed on this tree, so the push to main skips it (cdowin/.github#28).
   Make it the last step of the gate job, after the check that every lane passed. On other events it does
-  nothing. No checkout is needed. Needs permissions contents read.
+  nothing. A record that cannot be saved (a full artifact quota) does not fail the gate: main then runs its
+  checks again. No checkout is needed. Needs permissions contents read.
 inputs:
   token:
     description: A token that reads the repo's commits.
@@ -17,6 +18,7 @@ runs:
         TOKEN: ${{ inputs.token }}
       run: python3 "$GITHUB_ACTION_PATH/../plan/plan.py" record
     - if: github.event_name == 'pull_request'
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.record.outputs.name }}
