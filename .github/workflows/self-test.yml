@@ -29,6 +29,12 @@ jobs:
         run: |
           if grep -nE '^ +description:.*\$\{\{|^ +\$\{\{' actions/*/action.yml; then exit 1; fi
           if awk '/description: >/{d=1;next} /^    (default|required):|^  [a-z-]+:/{d=0} d&&/\$\{\{/{print FILENAME": "$0; f=1} END{exit f}' actions/*/action.yml; then :; else exit 1; fi
+  node-check:
+    permissions: { actions: read, contents: read, pull-requests: read }
+    uses: ./.github/workflows/node-check.yml
+    with:
+      run: node --version
+      runs-on: '["ubuntu-latest"]'
   # Pass paths. The heavy case needs a non-draft PR: a draft with a heavy lane fails by design.
   studio-ci-pass:
     uses: ./.github/workflows/studio-ci.yml
