@@ -8,6 +8,25 @@ The process lives in `cdowin/signalandecho` (README and skill `work-intake`). Th
 
 `nightly-report` inputs: `results` (`check|status|log` lines or JSON), `needs-json` (`${{ toJSON(needs) }}` from a separate report job; a cancelled or timed-out job becomes a failure), `needs-ignore`, `logs-dir`, `items-file` (`check/item|status|log` lines; one issue per failing item), `max-issues` (default 10), `labels` (default `bug`; `nightly` is always added, and `status:ready` when the repo has it; no agent label), `artifact-name`, `token`.
 
+## node-check: the CI of a Node repo
+
+`.github/workflows/node-check.yml` is one job. It skips a tree that a pull request already passed, runs `./bin/check`, and records the pass. A whole `ci.yml`:
+
+```yaml
+name: ci
+on:
+  pull_request:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+permissions: { actions: read, contents: read, pull-requests: read }
+jobs:
+  ci:
+    uses: cdowin/.github/.github/workflows/node-check.yml@ci-v13
+```
+
+The check on a pull request is `ci / gate`.
+
 ## studio-ci: one CI shape for every studio repo
 
 `.github/workflows/studio-ci.yml` is a reusable workflow with 3 jobs: `fast` (every PR, draft or ready, and push), `heavy` (skipped with no `heavy` command and on a draft PR) and `gate` (needs both; a skipped lane passes, a failed or cancelled one fails it, with 1 exception: on a draft PR with a `heavy` command the gate fails with "draft: heavy lane not run; mark the PR ready to run it", so auto-merge cannot land on the draft run; with no `heavy` command a draft's gate passes on fast alone). Branch protection requires the gate only. The caller owns triggers and concurrency. A repo's `ci.yml`:

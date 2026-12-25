@@ -1,0 +1,30 @@
+# One job for a Node repo: skip a tree that a pull request already passed, run the repo's own check, record the pass.
+# The caller's job is named `ci`, so the check on a pull request is `ci / gate`.
+name: node-check
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The one command that proves the repo.
+        type: string
+        default: ./bin/check
+      runs-on:
+        description: The runner's labels, as JSON. A public repo passes ["ubuntu-latest"].
+        type: string
+        default: '["self-hosted","studio","cpu-2","mem-2560m"]'
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  gate:
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    steps:
+      - id: plan
+        uses: cdowin/.github/actions/plan@ci-v12
+      - if: steps.plan.outputs.tested != 'true'
+        uses: actions/checkout@v7
+      - if: steps.plan.outputs.tested != 'true'
+        run: ${{ inputs.run }}
+      - uses: cdowin/.github/actions/tested@ci-v12
