@@ -16,7 +16,7 @@ inputs:
     description: Seconds between heartbeat lines.
     default: '10'
   cap:
-    description: Seconds before the command is stopped, at most 360 (the studio's 6-minute hard cutoff). Keep it near twice a normal run on the slowest host; the 2-minute target is a trend on ci-board.
+    description: Seconds before the command is stopped, at most 360 (the studio's 6-minute hard cutoff). Keep it near twice a normal run on the slowest host; the 2-minute target is a trend in the CI history.
     default: '120'
   log:
     description: A file the command writes its output to. Each heartbeat shows its last line and line count.
