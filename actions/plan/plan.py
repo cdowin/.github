@@ -132,7 +132,7 @@ STEP_MAX, JOB_MAX, CAP_MAX = 6, 300, 360  # minutes, minutes, seconds: the hard 
 
 def lint_text(name, text):
     """The hard cutoffs (Chris, 2026-12-17: "no more than 6 minutes ever"; the 2-minute target is judged on a normal-speed host (cdowin/signalandecho#471); 2026-11-29: "a 5 hour
-    total limit"). A step's 2-minute target is a trend on ci-board, not a stop here. Reads standard 2-space workflow YAML: a job's keys at 4 spaces, a step's at 8 or more."""
+    total limit"). A step's 2-minute target is a trend in the CI history, not a stop here. Reads standard 2-space workflow YAML: a job's keys at 4 spaces, a step's at 8 or more."""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         m = re.match(r"^( *)(?:- )?timeout-minutes:\s*(\d+)\s*(?:#.*)?$", line)
